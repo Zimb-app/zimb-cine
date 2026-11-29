@@ -7,6 +7,8 @@ Sources (API JSON publiques utilisées par les sites des cinémas) :
 Écrit :
   - index.html    : modele.html avec les données intégrées (une seule requête pour lire la page)
   - affiches/     : vignettes WebP de 120 px (≈ 4 Ko), fabriquées à partir des affiches des cinémas
+  - bucket « images » de la base zimb : affiches WebP de 600 px (≈ 50 Ko, details.images.portrait),
+                    envoyées seulement quand elles changent, retirées quand le film quitte l'affiche
   - api/v1/, f/   : l'API commune zimb et une fiche par film
 Tout est écrit dans le dossier SORTIE (par défaut _site/), publié tel quel sur GitHub Pages : rien n'est commité.
 Les données vivent dans la base commune zimb (Supabase) : le programme précédent y est lu (état « seances »)
@@ -266,6 +268,15 @@ def main():
     utiles.sort(key=lambda g: g["titre"].lower())
     index = {id(g): i for i, g in enumerate(utiles)}
 
+    # Affiches légères (WebP, 600 px de large) dans le bucket « images » : seules les nouvelles ou les modifiées
+    # sont envoyées, celles des films qui ne sont plus à l'affiche sont retirées
+    import zimb_images
+    def grande(u):  # Cinécity : « /small » (111 × 150) → « /medium » ; Origin : déjà en 600 × 800
+        return u[:-len("small")] + "medium" if u and u.startswith("https://cinecity.nc/") and u.endswith("/small") else u
+    slug_de = lambda g: fiches.slug(f"cine:{cle(g['titre']).replace(' ', '-')}")
+    legeres = zimb_images.appliquer("cine", {
+        slug_de(g): [zimb_images.Variante("portrait", "affiche-600.webp", grande(g["affiche_src"]), 600)] for g in utiles})
+
     donnees = {
         "cinemas": CINEMAS,
         "jours": [j.isoformat() for j in jours],
@@ -273,6 +284,7 @@ def main():
                    "v": g["vignette"], "l": g["liens"], "ba": g["bande_annonce"],
                    "f": "f/" + fiches.slug(f"cine:{cle(g['titre']).replace(' ', '-')}") + "/"} for g in utiles],
         "affiches": [g["affiche_src"] for g in utiles],
+        "images": [legeres.get(slug_de(g)) for g in utiles],
         "seances": sorted([[index[id(g)], s["cine"], s["debut"], s["version"], s["options"], s["salle"], s["prix"]]
                            for g, s in seances], key=lambda x: (x[2], x[1], x[0])),
     }
@@ -304,6 +316,7 @@ def main():
     }
     for i, f in enumerate(api["films"]):
         f["affiche"] = donnees["affiches"][i]
+        f["images"] = donnees["images"][i]
     os.makedirs(os.path.join(SORTIE, "api", "v1"), exist_ok=True)
     ecrire_api("seances.json", api)
 
@@ -323,7 +336,8 @@ def main():
             "dispo_nc": True, "date": a_venir[0]["debut"] if a_venir else None, "note": None,
             "details": {"film": i, "duree_min": f["duree_min"], "age": f["age"], "genres": f["genres"], "affiche": f["affiche"],
                         "reserver": f["reserver"], "bande_annonce": f["bande_annonce"], "nb_seances": len(ss),
-                        "prochaines_seances": [{k: s[k] for k in ("cinema", "debut", "version", "options")} for s in a_venir[:6]]},
+                        "prochaines_seances": [{k: s[k] for k in ("cinema", "debut", "version", "options")} for s in a_venir[:6]],
+                        **({"images": f["images"]} if f["images"] else {})},
             "action": "Réserver",
             "medias": [{"type": "youtube", "id": fiches.youtube_id(f["bande_annonce"]), "titre": "Bande-annonce"}]
                       if fiches.youtube_id(f["bande_annonce"]) else [],
@@ -373,7 +387,7 @@ def main():
     })
 
     modele = open(os.path.join(ICI, "modele.html"), encoding="utf-8").read()
-    page_donnees = {k: v for k, v in donnees.items() if k != "affiches"}  # grandes affiches : utiles à l'API, pas à la page
+    page_donnees = {k: v for k, v in donnees.items() if k not in ("affiches", "images")}  # grandes affiches : utiles à l'API, pas à la page
     bloc = json.dumps(page_donnees, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     page = modele.replace("/*DONNEES*/null", bloc)
     open(os.path.join(SORTIE, "index.html"), "w", encoding="utf-8").write(page)

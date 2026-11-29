@@ -13,6 +13,7 @@ vignettes d'affiches de ≈ 3 Ko chargées à la demande. Elle reste lisible hor
 | `sw.js` | Copie hors connexion : réseau d'abord (4 s), sinon la copie enregistrée. |
 | `zimb_db.py` | Accès à la base commune zimb (Supabase) : publication du catalogue, état, export de l'API. |
 | `fiches.py`, `manifeste.py` | Modules communs d'api.zimb.app : une page par film, empreintes des éléments. |
+| `zimb_images.py` | Module commun d'api.zimb.app : affiches légères (WebP 600 px) dans le bucket `images` de la base zimb. |
 | `.github/workflows/releve.yml` | Relevé toutes les 2 heures ; met le site en ligne seulement si le programme a changé. |
 
 ## Données : rien dans Git
@@ -25,6 +26,11 @@ Le dépôt ne contient que le code. À chaque relevé :
 4. `_site/` est mis en ligne sur GitHub Pages par le workflow (aucun commit), puis le programme est retenu dans la base.
 
 Les vignettes sont gardées d'un relevé à l'autre dans le cache de GitHub Actions.
+
+Affiches pour l'application : une version WebP de 600 px de large (≈ 50 Ko au lieu de 500 Ko chez Cinécity) est
+déposée dans le bucket public `images` de la base zimb (`cine/<slug>/affiche-600.webp`) et donnée dans
+`details.images.portrait` du catalogue (et `images` dans `seances.json`). Elle n'est envoyée que si l'affiche
+change, et retirée du bucket quand le film n'est plus à l'affiche.
 Secret nécessaire : `SUPABASE_SECRET_KEY` (secret de l'organisation Zimb-app).
 
 ## Sources
