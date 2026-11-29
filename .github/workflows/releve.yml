@@ -1,0 +1,74 @@
+name: Relevé des séances
+
+# Toutes les 2 heures : séances de Cinécity et d'Origin cinéma, publiées dans la base commune zimb (Supabase),
+# puis le site est construit dans _site/ et mis en ligne sur GitHub Pages. Aucune donnée n'est commitée.
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]   # un changement de code reconstruit le site, même si le programme n'a pas changé
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: releve
+  cancel-in-progress: false
+
+jobs:
+  releve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    env:
+      SUPABASE_URL: https://tsjehdeifdpdzyzzdhup.supabase.co
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install pillow
+
+      - name: Vérifier la clé Supabase
+        run: |
+          if [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "::error::Secret SUPABASE_SECRET_KEY absent (secrets de l'organisation Zimb-app)"; exit 1
+          fi
+
+      # Vignettes des affiches gardées d'un relevé à l'autre : rien à retélécharger chez les cinémas
+      - uses: actions/cache@v4
+        with:
+          path: _site/affiches
+          key: affiches-${{ github.run_id }}
+          restore-keys: affiches-
+
+      - name: Relever les séances et construire le site
+        id: releve
+        env:
+          FORCER: ${{ github.event_name != 'schedule' && '1' || '' }}
+        run: python fetch_cine.py
+
+      - uses: actions/configure-pages@v5
+        if: steps.releve.outputs.publier == 'oui'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.releve.outputs.publier == 'oui'
+        with:
+          path: _site
+
+      - id: deploiement
+        if: steps.releve.outputs.publier == 'oui'
+        uses: actions/deploy-pages@v4
+
+      - name: Retenir le programme mis en ligne
+        if: steps.releve.outputs.publier == 'oui'
+        run: python -c "import json, zimb_db; zimb_db.etat_ecrire('cine', 'seances', json.load(open('_etat_seances.json', encoding='utf-8')))"

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ciné NC</title>
+<meta name="description" content="Toutes les séances de Cinécity et d'Origin cinéma, sur une page légère.">
+<meta name="theme-color" content="#FFFCF0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100F0F" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23100F0F'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='%23FFFCF0' font-family='serif'%3EC%3C/text%3E%3C/svg%3E">
+<style>
+/* Même esprit que tv.zimb.app, sans police à télécharger : tout tient dans cette page. */
+:root { --paper: #FFFCF0; --ink: #100F0F; --grey: #6F6E69; --faint: #E6E4D9; --red: #AF3029; --green: #66800B; --ochre: #AD8301; --blue: #205EA6;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --paper: #100F0F; --ink: #E6E4D9; --grey: #9F9D96; --faint: #343331; --red: #D14D41; --green: #879A39; --ochre: #D0A215; --blue: #4385BE; color-scheme: dark; } }
+:root[data-theme="dark"] { --paper: #100F0F; --ink: #E6E4D9; --grey: #9F9D96; --faint: #343331; --red: #D14D41; --green: #879A39; --ochre: #D0A215; --blue: #4385BE; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { background: var(--paper); -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.4 var(--serif); }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 1px dashed var(--ink); outline-offset: 2px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.caps { text-transform: uppercase; letter-spacing: 1px; font-size: .7rem; }
+
+header .wrap { padding-block: 18px 0; }
+.kicker { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--ink); padding-bottom: 5px; margin-bottom: 8px; color: var(--grey); }
+.kicker a { text-decoration: none; }
+h1 { margin: 0; font-weight: 400; text-transform: uppercase; line-height: .95; font-size: clamp(2.2rem, 1.4rem + 4vw, 4rem); letter-spacing: -.01em; }
+.meta { margin: 8px 0 0; font-style: italic; color: var(--grey); font-size: .95rem; padding-bottom: 10px; border-bottom: 2px solid var(--ink); }
+.meta b { font-weight: 400; font-style: normal; color: var(--ink); }
+
+.bar { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 2px solid var(--ink); }
+.bar .wrap { display: grid; gap: 6px; padding-block: 8px; }
+.bar .wrap > * { min-width: 0; }
+.days { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.days::-webkit-scrollbar { display: none; }
+.day { text-transform: uppercase; letter-spacing: .5px; font-size: .82rem; color: var(--grey); padding: 2px 0; }
+.day:not(:last-child)::after { content: "|"; margin: 0 .55em; color: var(--faint); }
+.day[aria-pressed="true"] { color: var(--ink); }
+.day[aria-pressed="true"] .l { text-decoration: underline 2px; text-underline-offset: 4px; }
+.opts { display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: baseline; font-size: .72rem; text-transform: uppercase; letter-spacing: .6px; }
+.grp { display: flex; flex-wrap: wrap; align-items: baseline; }
+.grp .k { color: var(--grey); text-transform: none; letter-spacing: 0; font-size: .9rem; font-style: italic; margin-right: 6px; }
+.opt { color: var(--grey); }
+.opt:not(:last-of-type)::after { content: "|"; margin: 0 .5em; color: var(--faint); }
+.opt[aria-pressed="true"] { color: var(--ink); text-decoration: underline 2px; text-underline-offset: 4px; }
+
+main .wrap { padding-block: 0 28px; }
+.film { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 0 14px; padding: 14px 0; border-bottom: 1px solid var(--ink); }
+.vig { width: 60px; height: 90px; background: var(--faint); overflow: hidden; display: grid; place-items: center; color: var(--grey); font-size: 1.4rem; text-transform: uppercase; }
+.vig img { width: 100%; height: 100%; object-fit: cover; display: block; }
+a.vig { text-decoration: none; color: var(--grey); }
+.t { margin: 0; font-weight: 400; font-size: 1.3rem; line-height: 1.08; overflow-wrap: anywhere; }
+.sub { margin: 2px 0 6px; color: var(--grey); font-style: italic; font-size: .9rem; }
+.cine { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 8px; align-items: baseline; margin-top: 3px; }
+.cine .n { font-size: .68rem; text-transform: uppercase; letter-spacing: .6px; color: var(--grey); }
+.hs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.h { text-decoration: none; white-space: nowrap; }
+.h .tm { font-family: var(--mono); font-size: .95rem; border-bottom: 1px solid var(--faint); }
+.h:hover .tm { border-bottom-color: var(--ink); }
+.h sup { font-size: .6rem; text-transform: uppercase; letter-spacing: .4px; color: var(--grey); margin-left: 2px; }
+.h sup.vo { color: var(--blue); }
+.h sup.ko { color: var(--red); }
+.h.past { opacity: .4; }
+.h.past .tm { text-decoration: line-through; border: 0; }
+details { margin-top: 6px; font-size: .95rem; }
+summary { cursor: pointer; font-style: italic; color: var(--grey); font-size: .88rem; }
+details p { margin: 6px 0 0; white-space: pre-line; hyphens: auto; }
+details .lk { font-size: .72rem; text-transform: uppercase; letter-spacing: .6px; }
+details .lk a { text-decoration: none; border-bottom: 1px solid var(--faint); }
+details .lk a + a::before { content: "·"; margin: 0 .5em; color: var(--grey); display: inline-block; }
+.row { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 0 10px; padding: 9px 0; border-bottom: 1px solid var(--faint); align-items: baseline; text-decoration: none; }
+.row .tm { font-family: var(--mono); }
+.row .ft { min-width: 0; overflow-wrap: anywhere; }
+.row .ci { font-size: .68rem; text-transform: uppercase; letter-spacing: .6px; color: var(--grey); text-align: right; }
+.row.past { opacity: .4; }
+.empty { padding: 40px 0; font-style: italic; color: var(--grey); }
+.hr { font-size: .7rem; text-transform: uppercase; letter-spacing: 1px; color: var(--grey); padding: 14px 0 4px; border-bottom: 2px solid var(--ink); }
+footer .wrap { padding-block: 16px 30px; color: var(--grey); font-size: .9rem; display: grid; gap: 6px; }
+footer p { margin: 0; }
+.off { display: none; background: var(--ochre); color: var(--paper); text-align: center; font-size: .8rem; padding: 3px 8px; }
+.hors-ligne .off { display: block; }
+@media (min-width: 700px) { .film { grid-template-columns: 80px minmax(0, 1fr); } .vig { width: 80px; height: 120px; } .t { font-size: 1.5rem; } }
+</style>
+</head>
+<body>
+<div class="off">Hors connexion : programme enregistré sur ce téléphone</div>
+<header><div class="wrap">
+  <div class="kicker caps"><span>Cinémas de Nouvelle-Calédonie</span><span><a href="https://tv.zimb.app">Streaming →</a></span></div>
+  <h1>Ciné NC</h1>
+  <p class="meta" id="meta"></p>
+</div></header>
+<nav class="bar" aria-label="Jour et filtres"><div class="wrap">
+  <div class="days" id="days"></div>
+  <div class="opts">
+    <div class="grp" id="g-cine"><span class="k">Salle</span></div>
+    <div class="grp" id="g-vo"><span class="k">Version</span></div>
+    <div class="grp" id="g-vue"><span class="k">Vue</span></div>
+  </div>
+</div></nav>
+<main><div class="wrap" id="liste"></div></main>
+<footer><div class="wrap">
+  <p>Séances relevées toutes les deux heures sur les sites de <a href="https://cinecity.nc/horaires-films">Cinécity</a> et d'<a href="https://origincine.nc/seances">Origin cinéma</a>. Un horaire ouvre la page du film chez le cinéma, pour réserver.</p>
+  <p>Les horaires peuvent changer au dernier moment : vérifiez sur le site du cinéma avant de partir.</p>
+</div></footer>
+<script>
+const D = /*DONNEES*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const maintenant = () => new Date().toLocaleString("sv-SE", { timeZone: "Pacific/Noumea" }).replace(" ", "T").slice(0, 16);
+const auj = maintenant().slice(0, 10);
+const JOURS = D.jours.filter(j => j >= auj && D.seances.some(s => s[2].startsWith(j)));
+const NOMS = { cc: "Cinécity", or: "Origin" };
+const st = { jour: JOURS[0], cine: "tous", vo: "toutes", vue: "film" };
+try { Object.assign(st, JSON.parse(localStorage.getItem("cine") || "{}"), { jour: JOURS[0] }); } catch (e) {}
+const save = () => { try { localStorage.setItem("cine", JSON.stringify({ cine: st.cine, vo: st.vo, vue: st.vue })); } catch (e) {} };
+
+function libJour(j) {
+  const d = new Date(j + "T12:00:00");
+  const demain = new Date(new Date(auj + "T12:00:00").getTime() + 864e5).toISOString().slice(0, 10);
+  if (j === auj) return "Aujourd'hui";
+  if (j === demain) return "Demain";
+  return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }).replace(".", "");
+}
+function duree(m) { return m ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : ""; }
+function opts(id, liste, cle) {
+  const el = $(id); el.querySelectorAll(".opt").forEach(b => b.remove());
+  for (const [v, l] of liste) {
+    const b = document.createElement("button"); b.className = "opt"; b.textContent = l; b.setAttribute("aria-pressed", st[cle] === v);
+    b.onclick = () => { st[cle] = v; save(); rendu(); }; el.appendChild(b);
+  }
+}
+function etiquettes(s) {
+  const t = [];
+  if (s[3] !== "VF") t.push(`<sup class="vo">${esc(s[3])}</sup>`);
+  for (const o of s[4]) t.push(`<sup class="${/complet/.test(o) ? "ko" : ""}">${esc(o === "presque complet" ? "presque plein" : o)}</sup>`);
+  return t.join("");
+}
+function lien(s) { return (D.films[s[0]].l || {})[s[1]] || D.cinemas[s[1]].site; }
+
+function rendu() {
+  const dj = $("days");
+  dj.innerHTML = JOURS.map(j => `<button class="day" aria-pressed="${j === st.jour}" data-j="${j}"><span class="l">${libJour(j)}</span></button>`).join("");
+  dj.querySelectorAll(".day").forEach(b => b.onclick = () => { st.jour = b.dataset.j; rendu(); window.scrollTo({ top: 0 }); });
+  opts("g-cine", [["tous", "Les deux"], ["cc", "Cinécity"], ["or", "Origin"]], "cine");
+  opts("g-vo", [["toutes", "Toutes"], ["vo", "VOST"]], "vo");
+  opts("g-vue", [["film", "Par film"], ["heure", "Par heure"]], "vue");
+
+  const now = maintenant();
+  const ss = D.seances.filter(s => s[2].startsWith(st.jour) && (st.cine === "tous" || s[1] === st.cine) && (st.vo === "toutes" || s[3] !== "VF"));
+  const L = $("liste");
+  if (!ss.length) { L.innerHTML = `<p class="empty">Aucune séance ce jour avec ces filtres.</p>`; return; }
+
+  if (st.vue === "heure") {
+    let html = "", bloc = "";
+    for (const s of ss) {
+      const h = s[2].slice(11, 13), passe = s[2] < now;
+      if (h !== bloc) { bloc = h; html += `<div class="hr">${h} h</div>`; }
+      const f = D.films[s[0]];
+      html += `<a class="row${passe ? " past" : ""}" href="${esc(lien(s))}" target="_blank" rel="noopener"><span class="tm">${s[2].slice(11)}</span><span class="ft">${esc(f.t)} ${etiquettes(s)}</span><span class="ci">${NOMS[s[1]]}</span></a>`;
+    }
+    L.innerHTML = html; return;
+  }
+
+  // Par film : ordre de la prochaine séance encore à venir (les films déjà passés à la fin)
+  const parFilm = new Map();
+  for (const s of ss) { if (!parFilm.has(s[0])) parFilm.set(s[0], []); parFilm.get(s[0]).push(s); }
+  const prochaine = l => (l.find(s => s[2] >= now) || { 2: "9" + l[0][2] })[2];  // "9…" : après toutes les dates, donc en fin de liste
+  const films = [...parFilm.entries()].sort((a, b) => prochaine(a[1]) < prochaine(b[1]) ? -1 : 1);
+  L.innerHTML = films.map(([i, l]) => {
+    const f = D.films[i];
+    const meta = [duree(f.d), (f.g || []).join(", "), f.a].filter(Boolean).join(" · ");
+    const cines = ["cc", "or"].filter(c => l.some(s => s[1] === c)).map(c =>
+      `<div class="cine"><span class="n">${NOMS[c]}</span><span class="hs">${l.filter(s => s[1] === c).map(s =>
+        `<a class="h${s[2] < now ? " past" : ""}" href="${esc(lien(s))}" target="_blank" rel="noopener"><span class="tm">${s[2].slice(11)}</span>${etiquettes(s)}</a>`).join("")}</span></div>`).join("");
+    const liens = Object.entries(f.l || {}).map(([c, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">Réserver chez ${NOMS[c]}</a>`).join("") + (f.ba ? `<a href="${esc(f.ba)}" target="_blank" rel="noopener">Bande-annonce</a>` : "");
+    return `<article class="film">
+      ${f.f ? `<a class="vig" href="${esc(f.f)}" aria-hidden="true" tabindex="-1">` : `<div class="vig">`}${f.v ? `<img src="${esc(f.v)}" alt="" loading="lazy" width="60" height="90">` : esc(f.t[0])}${f.f ? "</a>" : "</div>"}
+      <div><h2 class="t">${f.f ? `<a href="${esc(f.f)}" style="text-decoration:none">${esc(f.t)}</a>` : esc(f.t)}</h2>${meta ? `<p class="sub">${esc(meta)}</p>` : ""}${cines}
+      ${f.s ? `<details><summary>Synopsis</summary><p>${esc(f.s)}</p><p class="lk">${liens}</p></details>` : ""}</div>
+    </article>`;
+  }).join("");
+}
+
+const maj = new Date(D.maj);
+$("meta").innerHTML = `<b>${D.films.length}</b> films, <b>${D.seances.filter(s => s[2] >= auj).length}</b> séances à venir · programme mis à jour le ${maj.toLocaleString("fr-FR", { timeZone: "Pacific/Noumea", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`;
+rendu();
+// Les heures passées se grisent toutes seules
+setInterval(rendu, 60000);
+// Hors connexion : la page reste lisible (programme enregistré)
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+const majReseau = () => document.documentElement.classList.toggle("hors-ligne", !navigator.onLine);
+addEventListener("online", majReseau); addEventListener("offline", majReseau); majReseau();
+</script>
+</body>
+</html>
