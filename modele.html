@@ -77,6 +77,8 @@ details .lk a + a::before { content: "·"; margin: 0 .5em; color: var(--grey); d
 .row .ft { min-width: 0; overflow-wrap: anywhere; }
 .row .ci { font-size: .68rem; text-transform: uppercase; letter-spacing: .6px; color: var(--grey); text-align: right; }
 .row.past { opacity: .4; }
+.sortie { margin-top: 3px; font-size: .95rem; }
+.sortie a { text-decoration: none; border-bottom: 1px solid var(--faint); }
 .empty { padding: 40px 0; font-style: italic; color: var(--grey); }
 .hr { font-size: .7rem; text-transform: uppercase; letter-spacing: 1px; color: var(--grey); padding: 14px 0 4px; border-bottom: 2px solid var(--ink); }
 footer .wrap { padding-block: 16px 30px; color: var(--grey); font-size: .9rem; display: grid; gap: 6px; }
@@ -113,6 +115,8 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const maintenant = () => new Date().toLocaleString("sv-SE", { timeZone: "Pacific/Noumea" }).replace(" ", "T").slice(0, 16);
 const auj = maintenant().slice(0, 10);
 const JOURS = D.jours.filter(j => j >= auj && D.seances.some(s => s[2].startsWith(j)));
+const BIENTOT = (D.bientot || []).filter(i => !D.films[i].so || D.films[i].so >= auj);  // sorties à venir, sans séance cette semaine
+if (BIENTOT.length) JOURS.push("bientot");
 const NOMS = { cc: "Cinécity", or: "Origin" };
 const st = { jour: JOURS[0], cine: "tous", vo: "toutes", vue: "film" };
 try { Object.assign(st, JSON.parse(localStorage.getItem("cine") || "{}"), { jour: JOURS[0] }); } catch (e) {}
@@ -121,6 +125,7 @@ const save = () => { try { localStorage.setItem("cine", JSON.stringify({ cine: s
 function libJour(j) {
   const d = new Date(j + "T12:00:00");
   const demain = new Date(new Date(auj + "T12:00:00").getTime() + 864e5).toISOString().slice(0, 10);
+  if (j === "bientot") return "Bientôt";
   if (j === auj) return "Aujourd'hui";
   if (j === demain) return "Demain";
   return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }).replace(".", "");
@@ -140,6 +145,33 @@ function etiquettes(s) {
   return t.join("");
 }
 function lien(s) { return (D.films[s[0]].l || {})[s[1]] || D.cinemas[s[1]].site; }
+function vig(f) {
+  return `${f.f ? `<a class="vig" href="${esc(f.f)}" aria-hidden="true" tabindex="-1">` : `<div class="vig">`}${f.v ? `<img src="${esc(f.v)}" alt="" loading="lazy" width="60" height="90">` : esc(f.t[0])}${f.f ? "</a>" : "</div>"}`;
+}
+function titre(f) { return `<h2 class="t">${f.f ? `<a href="${esc(f.f)}" style="text-decoration:none">${esc(f.t)}</a>` : esc(f.t)}</h2>`; }
+
+// Onglet « Bientôt » : les films annoncés, groupés par date de sortie
+function renduBientot(L) {
+  const liste = BIENTOT.filter(i => st.cine === "tous" || (D.films[i].l || {})[st.cine]);
+  if (!liste.length) { L.innerHTML = `<p class="empty">Aucune sortie annoncée avec ces filtres.</p>`; return; }
+  let html = "", bloc = null;
+  for (const i of liste) {
+    const f = D.films[i];
+    const so = f.so || "";
+    if (so !== bloc) {
+      bloc = so;
+      html += `<div class="hr">${so ? "Sortie le " + new Date(so + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) : "Date de sortie à venir"}</div>`;
+    }
+    const meta = [duree(f.d), (f.g || []).join(", "), f.a].filter(Boolean).join(" · ");
+    const chez = Object.entries(f.l || {}).map(([c, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${NOMS[c]}</a>`).join(" · ");
+    const liens = f.ba ? `<a href="${esc(f.ba)}" target="_blank" rel="noopener">Bande-annonce</a>` : "";
+    html += `<article class="film">${vig(f)}
+      <div>${titre(f)}${meta ? `<p class="sub">${esc(meta)}</p>` : ""}${chez ? `<p class="sortie">Chez ${chez}</p>` : ""}
+      ${f.s ? `<details><summary>Synopsis</summary><p>${esc(f.s)}</p><p class="lk">${liens}</p></details>` : ""}</div>
+    </article>`;
+  }
+  L.innerHTML = html;
+}
 
 function rendu() {
   const dj = $("days");
@@ -150,6 +182,7 @@ function rendu() {
   opts("g-vue", [["film", "Par film"], ["heure", "Par heure"]], "vue");
 
   const now = maintenant();
+  if (st.jour === "bientot") { renduBientot($("liste")); return; }
   const ss = D.seances.filter(s => s[2].startsWith(st.jour) && (st.cine === "tous" || s[1] === st.cine) && (st.vo === "toutes" || s[3] !== "VF"));
   const L = $("liste");
   if (!ss.length) { L.innerHTML = `<p class="empty">Aucune séance ce jour avec ces filtres.</p>`; return; }
@@ -178,15 +211,15 @@ function rendu() {
         `<a class="h${s[2] < now ? " past" : ""}" href="${esc(lien(s))}" target="_blank" rel="noopener"><span class="tm">${s[2].slice(11)}</span>${etiquettes(s)}</a>`).join("")}</span></div>`).join("");
     const liens = Object.entries(f.l || {}).map(([c, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">Réserver chez ${NOMS[c]}</a>`).join("") + (f.ba ? `<a href="${esc(f.ba)}" target="_blank" rel="noopener">Bande-annonce</a>` : "");
     return `<article class="film">
-      ${f.f ? `<a class="vig" href="${esc(f.f)}" aria-hidden="true" tabindex="-1">` : `<div class="vig">`}${f.v ? `<img src="${esc(f.v)}" alt="" loading="lazy" width="60" height="90">` : esc(f.t[0])}${f.f ? "</a>" : "</div>"}
-      <div><h2 class="t">${f.f ? `<a href="${esc(f.f)}" style="text-decoration:none">${esc(f.t)}</a>` : esc(f.t)}</h2>${meta ? `<p class="sub">${esc(meta)}</p>` : ""}${cines}
+      ${vig(f)}
+      <div>${titre(f)}${meta ? `<p class="sub">${esc(meta)}</p>` : ""}${cines}
       ${f.s ? `<details><summary>Synopsis</summary><p>${esc(f.s)}</p><p class="lk">${liens}</p></details>` : ""}</div>
     </article>`;
   }).join("");
 }
 
 const maj = new Date(D.maj);
-$("meta").innerHTML = `<b>${D.films.length}</b> films, <b>${D.seances.filter(s => s[2] >= auj).length}</b> séances à venir · programme mis à jour le ${maj.toLocaleString("fr-FR", { timeZone: "Pacific/Noumea", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`;
+$("meta").innerHTML = `<b>${D.films.length - (D.bientot || []).length}</b> films, <b>${D.seances.filter(s => s[2] >= auj).length}</b> séances à venir${BIENTOT.length ? `, <b>${BIENTOT.length}</b> sorties annoncées` : ""} · programme mis à jour le ${maj.toLocaleString("fr-FR", { timeZone: "Pacific/Noumea", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`;
 rendu();
 // Les heures passées se grisent toutes seules
 setInterval(rendu, 60000);

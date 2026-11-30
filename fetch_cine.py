@@ -3,6 +3,9 @@
 Sources (API JSON publiques utilisées par les sites des cinémas) :
   - Cinécity (Nouméa)   : POST https://cinecity.nc/api/shows  {dateBegin, dateEnd}  → toute la semaine
   - Origin cinéma (Dumbéa) : GET https://api.origincine.zerd-cinemas.fr/api/v1/performances?date=AAAA-MM-JJ  → un jour
+Sorties à venir (films sans séance dans la semaine) :
+  - Cinécity : POST https://cinecity.nc/api/ondisplay {isReleasedSoon, isUpcoming}, puis GET api/movie/<id> (durée, genres)
+  - Origin   : GET https://api.origincine.zerd-cinemas.fr/api/v1/movies?page=N  (champ is_coming_soon, trié par sortie)
 
 Écrit :
   - index.html    : modele.html avec les données intégrées (une seule requête pour lire la page)
@@ -100,23 +103,44 @@ def age(v):
 
 # ---------------------------------------------------------------- Cinécity
 
+def film_cc(m):
+    """Fiche d'un film Cinécity (« movie » de api/shows, ou api/movie/<id>)."""
+    fr = (m.get("infos") or {}).get("fr") or {}
+    titre, evt_cc = scinde(propre(fr.get("title") or m.get("name")))
+    poster = (fr.get("poster") or {}).get("small") or (fr.get("poster") or {}).get("medium")
+    sortie = fr.get("released")
+    return {
+        "src": "cc", "id": m["id"], "titre": casse(titre), "cle": cle(titre), "evt": evt_cc,
+        "duree": m.get("duration") or None, "genres": [g["name"] for g in m.get("genre") or []],
+        "age": age(m.get("minAge") or fr.get("certification")), "synopsis": propre(fr.get("synopsis")),
+        "affiche": ("https://cinecity.nc" + poster) if poster else None,
+        "lien": f"https://cinecity.nc/films/{m.get('alias')}" if m.get("alias") else CINEMAS["cc"]["site"],
+        "bande_annonce": f"https://www.youtube.com/watch?v={fr['trailer']}" if fr.get("trailer") else None,
+        # « released » : minuit, heure de Nouméa, en millisecondes
+        "sortie": datetime.fromtimestamp(sortie / 1000, NOUMEA).date().isoformat() if isinstance(sortie, (int, float)) and sortie > 0 else None,
+    }
+
+
+def cinecity_bientot():
+    """Films « Prochainement » et « À venir » de Cinécity (rubrique « Bientôt » du site)."""
+    corps = json.dumps({"isReleasedSoon": True, "isUpcoming": True}).encode()
+    liste = json.loads(http("https://cinecity.nc/api/ondisplay", data=corps, headers={"Content-Type": "application/json"}, pauses=PAUSES_API))
+    films = []
+    for m in liste or []:
+        detail = http(f"https://cinecity.nc/api/movie/{m['id']}")  # durée, genres, âge : absents de la liste
+        films.append(dict(film_cc(json.loads(detail) if detail else m), bientot=True))
+    return films
+
+
 def cinecity(debut, fin):
     corps = json.dumps({"dateBegin": debut.isoformat(), "dateEnd": fin.isoformat()}).encode()
     donnees = json.loads(http("https://cinecity.nc/api/shows", data=corps, headers={"Content-Type": "application/json"}, pauses=PAUSES_API))
     films, seances = [], []
     for f in donnees:
         m = f["movie"]
-        fr = (m.get("infos") or {}).get("fr") or {}
-        titre, evt_cc = scinde(propre(fr.get("title") or m.get("name")))
-        poster = (fr.get("poster") or {}).get("small") or (fr.get("poster") or {}).get("medium")
-        films.append({
-            "src": "cc", "id": m["id"], "titre": casse(titre), "cle": cle(titre), "evt": evt_cc,
-            "duree": m.get("duration") or None, "genres": [g["name"] for g in m.get("genre") or []],
-            "age": age(m.get("minAge") or fr.get("certification")), "synopsis": propre(fr.get("synopsis")),
-            "affiche": ("https://cinecity.nc" + poster) if poster else None,
-            "lien": f"https://cinecity.nc/films/{m.get('alias')}" if m.get("alias") else CINEMAS["cc"]["site"],
-            "bande_annonce": f"https://www.youtube.com/watch?v={fr['trailer']}" if fr.get("trailer") else None,
-        })
+        film = film_cc(m)
+        evt_cc = film["evt"]
+        films.append(film)
         for jour in f.get("shows") or []:
             for s in jour.get("shows") or []:
                 if s.get("isCanceled") or s.get("showType") != "public":
@@ -141,6 +165,34 @@ def cinecity(debut, fin):
 
 # ---------------------------------------------------------------- Origin cinéma
 
+def film_or(m, fid=None):
+    fid = fid or m.get("external_id")
+    titre, _ = scinde(propre(m.get("title")))
+    return {
+        "src": "or", "id": fid, "titre": titre, "cle": cle(titre),
+        "duree": m.get("duration") or None, "genres": m.get("genres") or [], "age": age(m.get("rating")),
+        "synopsis": propre(m.get("synopsis")), "affiche": m.get("poster_url"),
+        "lien": f"https://origincine.nc/films/{fid}-{m.get('slug')}#seances" if m.get("slug") else CINEMAS["or"]["site"],
+        "bande_annonce": m.get("trailer_url"),
+        "sortie": (m.get("release_date") or "")[:10] or None,
+    }
+
+
+def origin_bientot(aujourdhui):
+    """Films « Prochainement » d'Origin : la liste des films est triée par date de sortie, la plus récente d'abord."""
+    films = []
+    for page in range(1, 6):
+        brut = http(f"https://api.origincine.zerd-cinemas.fr/api/v1/movies?page={page}", pauses=PAUSES_API)
+        d = json.loads(brut) if brut else {}
+        liste = d.get("data") or []
+        films += [dict(film_or(m), bientot=True) for m in liste if m.get("is_coming_soon") and m.get("external_id")]
+        sorties = [m.get("release_date") or "" for m in liste]
+        if not liste or min(sorties)[:10] < aujourdhui or page >= ((d.get("pagination") or {}).get("last_page") or 1):
+            break
+        time.sleep(0.5)
+    return films
+
+
 def origin(jours):
     films, seances, vus = {}, [], set()
     for j in jours:
@@ -153,13 +205,7 @@ def origin(jours):
             fid = m.get("external_id") or p.get("movie_external_id")
             titre, evt_or = scinde(propre(m.get("title")))
             if fid not in films:
-                films[fid] = {
-                    "src": "or", "id": fid, "titre": titre, "cle": cle(titre),
-                    "duree": m.get("duration") or None, "genres": m.get("genres") or [], "age": age(m.get("rating")),
-                    "synopsis": propre(m.get("synopsis")), "affiche": m.get("poster_url"),
-                    "lien": f"https://origincine.nc/films/{fid}-{m.get('slug')}#seances" if m.get("slug") else CINEMAS["or"]["site"],
-                    "bande_annonce": m.get("trailer_url"),
-                }
+                films[fid] = film_or(m, fid)
             v = p.get("version_info") or {}
             options = []
             if p.get("is_3d"): options.append("3D")
@@ -226,6 +272,16 @@ def main():
         print(f"Origin : {len(f_or)} films, {len(s_or)} séances")
     except Exception as e:
         erreurs.append(f"Origin : {e}"); f_or, s_or = [], []
+    try:
+        b_cc = cinecity_bientot()
+        print(f"Cinécity, bientôt : {len(b_cc)} films")
+    except Exception as e:
+        erreurs.append(f"Cinécity (bientôt) : {e}"); b_cc = []
+    try:
+        b_or = origin_bientot(jours[0].isoformat())
+        print(f"Origin, bientôt : {len(b_or)} films")
+    except Exception as e:
+        erreurs.append(f"Origin (bientôt) : {e}"); b_or = []
 
     import zimb_db
     precedent = zimb_db.etat_lire("cine", "seances", {}) or {}
@@ -236,27 +292,34 @@ def main():
         if precedent:
             sys.exit(1)
 
-    # Fusion des films des deux cinémas par titre normalisé
-    films, par_cle, renvoi = [], {}, {}
-    for f in f_or + f_cc:  # Origin d'abord : ses titres ont une casse normale
-        k = f["cle"]
+    # Fusion des films des deux cinémas par titre normalisé, ou par bande-annonce commune
+    # (« Dune 3 » chez Cinécity, « Dune Troisieme Partie » chez Origin : même vidéo YouTube)
+    films, par_cle, par_ba, renvoi = [], {}, {}, {}
+    for f in f_or + f_cc + b_or + b_cc:  # Origin d'abord : ses titres ont une casse normale ; les séances avant les sorties
+        k, yt = f["cle"], fiches.youtube_id(f.get("bande_annonce"))
+        if k not in par_cle and yt in par_ba:
+            par_cle[k] = par_ba[yt]
         if k in par_cle:
             g = par_cle[k]
-            g["liens"][f["src"]] = f["lien"]
             # Origin écrit parfois sans accents ni apostrophes (« Le Noel D Ernest ») : on prend le titre le plus complet
             riche = lambda t: sum(1 for c in t if ord(c) > 127 or c in "'’")
             if riche(f["titre"]) > riche(g["titre"]):
                 g["titre"] = f["titre"]
-            for champ in ("duree", "age", "synopsis", "affiche", "bande_annonce"):
+            g["liens"].setdefault(f["src"], f["lien"])
+            for champ in ("duree", "age", "synopsis", "affiche", "bande_annonce", "sortie"):
                 if not g.get(champ) and f.get(champ):
                     g[champ] = f[champ]
             if not g["genres"]:
                 g["genres"] = f["genres"]
+            g["bientot"] = g.get("bientot") or f.get("bientot", False)
         else:
-            g = {k2: f[k2] for k2 in ("titre", "duree", "genres", "age", "synopsis", "affiche", "bande_annonce")}
+            g = {k2: f.get(k2) for k2 in ("titre", "duree", "genres", "age", "synopsis", "affiche", "bande_annonce", "sortie")}
             g["liens"] = {f["src"]: f["lien"]}
+            g["bientot"] = f.get("bientot", False)
             par_cle[k] = g
             films.append(g)
+        if yt:
+            par_ba.setdefault(yt, g)
         renvoi[(f["src"], f["id"])] = g
 
     seances = []
@@ -266,7 +329,11 @@ def main():
             continue
         seances.append((g, s))
 
-    utiles = [g for g in films if any(x is g for x, _ in seances)]
+    avec_seances = {id(g) for g, _ in seances}
+    # Sorties à venir : films annoncés par un cinéma, sans séance dans la semaine relevée
+    # (une sortie déjà passée sans séance n'est plus « à venir » : on l'ignore)
+    bientot = [g for g in films if id(g) not in avec_seances and g["bientot"] and (g["sortie"] or "9") >= jours[0].isoformat()]
+    utiles = [g for g in films if id(g) in avec_seances] + bientot
     for g in utiles:
         g["affiche_src"] = g.pop("affiche", None)
         g["vignette"] = vignette(g["affiche_src"])
@@ -287,7 +354,10 @@ def main():
         "jours": [j.isoformat() for j in jours],
         "films": [{"t": g["titre"], "d": g["duree"], "g": g["genres"][:2], "a": g["age"], "s": g["synopsis"],
                    "v": g["vignette"], "l": g["liens"], "ba": g["bande_annonce"],
-                   "f": "f/" + fiches.slug(f"cine:{cle(g['titre']).replace(' ', '-')}") + "/"} for g in utiles],
+                   "f": "f/" + fiches.slug(f"cine:{cle(g['titre']).replace(' ', '-')}") + "/",
+                   **({"so": g["sortie"]} if g["sortie"] and g["sortie"] >= jours[0].isoformat() else {})} for g in utiles],
+        # films à venir (sans séance cette semaine), par date de sortie
+        "bientot": sorted((index[id(g)] for g in bientot), key=lambda i: (utiles[i]["sortie"] or "9", utiles[i]["titre"].lower())),
         "affiches": [g["affiche_src"] for g in utiles],
         "images": [legeres.get(slug_de(g)) for g in utiles],
         "seances": sorted([[index[id(g)], s["cine"], s["debut"], s["version"], s["options"], s["salle"], s["prix"]]
@@ -314,8 +384,10 @@ def main():
     api = {
         "version": 1, "maj": donnees["maj"], "fuseau": "Pacific/Noumea", "cinemas": CINEMAS,
         "films": [{"id": i, "titre": f["t"], "duree_min": f["d"], "genres": f["g"], "age": f["a"], "synopsis": f["s"],
-                   "vignette": f"https://cine.zimb.app/{f['v']}" if f["v"] else None, "reserver": f["l"], "bande_annonce": f["ba"]}
+                   "vignette": f"https://cine.zimb.app/{f['v']}" if f["v"] else None, "reserver": f["l"], "bande_annonce": f["ba"],
+                   "sortie": f.get("so")}
                   for i, f in enumerate(donnees["films"])],
+        "a_venir": donnees["bientot"],
         "seances": [{"film": s[0], "cinema": s[1], "debut": s[2], "version": s[3], "options": s[4], "salle": s[5], "prix_xpf": s[6]}
                     for s in donnees["seances"]],
     }
@@ -332,18 +404,20 @@ def main():
         ss = [s for s in api["seances"] if s["film"] == i]
         seances_de[f"cine:{cle(f['titre']).replace(' ', '-')}"] = ss
         a_venir = [s for s in ss if s["debut"] >= maintenant.strftime("%Y-%m-%dT%H:%M")] or ss
-        cines = sorted({s["cinema"] for s in ss})
+        cines = sorted({s["cinema"] for s in ss}) or sorted(f["reserver"])
+        prochain = not ss  # sortie à venir, pas encore de séance
         elements.append({
             "id": f"cine:{cle(f['titre']).replace(' ', '-')}", "type": "film", "titre": f["titre"],
             "sous_titre": " · ".join(x for x in (dur(f["duree_min"]), ", ".join(f["genres"] or []), f["age"]) if x) or None,
             "description": f["synopsis"], "image": f["vignette"], "url": next(iter(f["reserver"].values()), None),
             "etiquettes": [CINEMAS[c]["nom"] for c in cines] + sorted({s["version"] for s in ss}) + (f["genres"] or []),
-            "dispo_nc": True, "date": a_venir[0]["debut"] if a_venir else None, "note": None,
+            "dispo_nc": True, "date": a_venir[0]["debut"] if a_venir else f["sortie"], "note": None,
             "details": {"film": i, "duree_min": f["duree_min"], "age": f["age"], "genres": f["genres"], "affiche": f["affiche"],
                         "reserver": f["reserver"], "bande_annonce": f["bande_annonce"], "nb_seances": len(ss),
                         "prochaines_seances": [{k: s[k] for k in ("cinema", "debut", "version", "options")} for s in a_venir[:6]],
+                        "sortie": f["sortie"], "a_venir": prochain,
                         **({"images": f["images"]} if f["images"] else {})},
-            "action": "Réserver",
+            "action": "Voir chez le cinéma" if prochain else "Réserver",
             "medias": [{"type": "youtube", "id": fiches.youtube_id(f["bande_annonce"]), "titre": "Bande-annonce"}]
                       if fiches.youtube_id(f["bande_annonce"]) else [],
         })
@@ -371,19 +445,26 @@ def main():
             lignes += f"<li><span>{fiches.E(jour_fr(j))}</span><span>{txt}</span></li>"
         resa = " · ".join(f'<a href="{fiches.E(u)}" rel="noopener">Réserver chez {fiches.E(CINEMAS[c]["nom"])}</a>'
                           for c, u in (e["details"].get("reserver") or {}).items())
+        if not lignes:  # sortie à venir
+            d = e["details"]
+            quand = f"Sortie le {fiches.E(jour_fr(d['sortie']))}" if d.get("sortie") else "Sortie prochaine"
+            chez = " et ".join(f'<a href="{fiches.E(u)}" rel="noopener">{fiches.E(CINEMAS[c]["nom"])}</a>' for c, u in (d.get("reserver") or {}).items())
+            return [("Prochainement", f'<p>{quand}{" chez " + chez if chez else ""}.</p>'
+                     f'<p class="note">Les séances apparaîtront ici dès que le cinéma les aura publiées.</p>')]
         return [("Séances de la semaine", f'<ul class="lignes">{lignes}</ul><p class="note">Relevées toutes les 2 heures ; '
                  f'vérifiez sur le site du cinéma avant de partir.</p><p>{resa}</p>')] if lignes else []
     def infos(e):
         d = e["details"]
-        return [("Durée", fiches.E(dur(d.get("duree_min")))), ("Âge", fiches.E(d.get("age"))),
-                ("Genres", fiches.E(", ".join(d.get("genres") or []))), ("Séances", fiches.E(d.get("nb_seances")))]
+        return [("Sortie", fiches.E(jour_fr(d["sortie"])) if d.get("sortie") else None),
+                ("Durée", fiches.E(dur(d.get("duree_min")))), ("Âge", fiches.E(d.get("age"))),
+                ("Genres", fiches.E(", ".join(d.get("genres") or []))), ("Séances", fiches.E(d.get("nb_seances")) if d.get("nb_seances") else None)]
     ecr, sup_f = fiches.publier(SORTIE, "https://cine.zimb.app", "Ciné NC", elements, sections=sections, infos=infos, couleur="#C2410C", badge_nc=False,
                    mention='Horaires, affiches et bandes-annonces : <a href="https://cinecity.nc" rel="noopener">Cinécity</a> et '
                            '<a href="https://origincine.nc" rel="noopener">Origin cinéma</a>.')
     print(f"Fiches : {ecr} fichiers écrits, {sup_f} supprimés")
     ecrire_api("index.json", {
         "version": 1, "projet": "cine", "nom": "Ciné NC",
-        "description": "Séances de la semaine de Cinécity (Nouméa) et d'Origin cinéma (Dumbéa).",
+        "description": "Séances de la semaine et sorties à venir de Cinécity (Nouméa) et d'Origin cinéma (Dumbéa).",
         "site": "https://cine.zimb.app", "maj": donnees["maj"], "frequence": "toutes les 2 heures",
         "fichiers": {"catalogue": "https://cine.zimb.app/api/v1/catalogue.json", "seances": "https://cine.zimb.app/api/v1/seances.json",
                      "element": "https://cine.zimb.app/api/v1/elements/<slug>.json", "page": "https://cine.zimb.app/f/<slug>/",
@@ -399,7 +480,7 @@ def main():
     for f in ("sw.js", "CNAME"):  # fichiers statiques du site
         shutil.copy(os.path.join(ICI, f), os.path.join(SORTIE, f))
     sortie_workflow("publier", "oui")
-    print(f"Écrit : {len(donnees['films'])} films, {len(donnees['seances'])} séances, index.html {len(page.encode()) // 1024} Ko")
+    print(f"Écrit : {len(donnees['films'])} films (dont {len(donnees['bientot'])} à venir), {len(donnees['seances'])} séances, index.html {len(page.encode()) // 1024} Ko")
 
 
 def sortie_workflow(nom, valeur):

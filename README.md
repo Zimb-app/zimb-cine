@@ -40,6 +40,15 @@ Les API JSON publiques qu'utilisent les sites des cinémas eux-mêmes :
 - **Cinécity** : `POST https://cinecity.nc/api/shows` avec `{"dateBegin", "dateEnd"}` (ISO, +11:00), toute la semaine en un appel.
 - **Origin cinéma** (ex-MK2 Dumbéa) : `GET https://api.origincine.zerd-cinemas.fr/api/v1/performances?date=AAAA-MM-JJ`, un jour par appel.
 
+Sorties à venir (films annoncés, sans séance dans la semaine relevée) : onglet « Bientôt » de la page, et une fiche par film.
+
+- **Cinécity** : `POST https://cinecity.nc/api/ondisplay` avec `{"isReleasedSoon": true, "isUpcoming": true}` (rubrique « Bientôt »),
+  puis `GET https://cinecity.nc/api/movie/<id>` pour la durée et les genres ; date de sortie dans `infos.fr.released`.
+- **Origin cinéma** : `GET https://api.origincine.zerd-cinemas.fr/api/v1/movies?page=N`, films avec `is_coming_soon` (liste triée par sortie).
+
+Les titres diffèrent parfois d'un cinéma à l'autre (« Dune 3 », « Dune Troisieme Partie ») : deux films qui ont la même
+bande-annonce YouTube sont aussi fusionnés.
+
 Quelques requêtes toutes les deux heures, soit moins qu'un seul visiteur sur leurs sites. Chaque horaire renvoie
 vers la page du film chez le cinéma, pour réserver.
 
@@ -54,7 +63,9 @@ ce qui envoie un e-mail.
 ```
 { "version": 1, "maj": "2026-11-29T13:47+11:00", "fuseau": "Pacific/Noumea",
   "cinemas": { "cc": {"nom", "lieu", "site"}, "or": {…} },
-  "films":   [ {"id", "titre", "duree_min", "genres", "age", "synopsis", "vignette", "reserver": {"cc": url, "or": url}, "bande_annonce"} ],
+  "films":   [ {"id", "titre", "duree_min", "genres", "age", "synopsis", "vignette", "reserver": {"cc": url, "or": url}, "bande_annonce",
+                "sortie": "2026-12-16" | null (date de sortie, si elle est à venir)} ],
+  "a_venir": [ <id des films sans séance cette semaine, par date de sortie> ],
   "seances": [ {"film": <id du film>, "cinema": "cc"|"or", "debut": "2026-11-29T14:00" (heure locale), "version": "VF"|"VOST",
                 "options": ["3D", "VIP", "Premium", "complet", "presque complet", "séance unique", …], "salle", "prix_xpf"} ] }
 ```
