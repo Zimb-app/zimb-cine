@@ -36,10 +36,14 @@ CINEMAS = {
 SORTIE = os.path.abspath(os.environ.get("SORTIE") or os.path.join(ICI, "_site"))
 
 
-def http(url, data=None, headers=None, essais=3):
+# Pauses entre essais pour les API des cinémas : une panne passagère (503) dure souvent plus d'une minute
+PAUSES_API = (10, 20, 40, 60)
+
+
+def http(url, data=None, headers=None, pauses=(3, 6)):
     h = {"User-Agent": UA, "Accept": "application/json", "Accept-Language": "fr-FR,fr"}
     h.update(headers or {})
-    for i in range(essais):
+    for i in range(len(pauses) + 1):
         try:
             req = urllib.request.Request(url, data=data, headers=h, method="POST" if data is not None else "GET")
             with urllib.request.urlopen(req, timeout=40) as r:
@@ -50,7 +54,8 @@ def http(url, data=None, headers=None, essais=3):
             err = e
         except Exception as e:  # réseau
             err = e
-        time.sleep(3 * (i + 1))
+        if i < len(pauses):
+            time.sleep(pauses[i])
     raise RuntimeError(f"{url} : {err}")
 
 
@@ -97,7 +102,7 @@ def age(v):
 
 def cinecity(debut, fin):
     corps = json.dumps({"dateBegin": debut.isoformat(), "dateEnd": fin.isoformat()}).encode()
-    donnees = json.loads(http("https://cinecity.nc/api/shows", data=corps, headers={"Content-Type": "application/json"}))
+    donnees = json.loads(http("https://cinecity.nc/api/shows", data=corps, headers={"Content-Type": "application/json"}, pauses=PAUSES_API))
     films, seances = [], []
     for f in donnees:
         m = f["movie"]
@@ -139,7 +144,7 @@ def cinecity(debut, fin):
 def origin(jours):
     films, seances, vus = {}, [], set()
     for j in jours:
-        brut = http(f"https://api.origincine.zerd-cinemas.fr/api/v1/performances?date={j.isoformat()}")
+        brut = http(f"https://api.origincine.zerd-cinemas.fr/api/v1/performances?date={j.isoformat()}", pauses=PAUSES_API)
         for p in (json.loads(brut).get("data") if brut else None) or []:
             if p.get("is_school") or p["id"] in vus or p.get("sales_channel") not in (None, "all", "web"):
                 continue
