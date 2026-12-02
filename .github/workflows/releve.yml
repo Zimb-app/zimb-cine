@@ -22,9 +22,8 @@ jobs:
   releve:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
-      url: ${{ steps.deploiement.outputs.page_url }}
+    outputs:
+      publier: ${{ steps.releve.outputs.publier }}
     env:
       SUPABASE_URL: https://tsjehdeifdpdzyzzdhup.supabase.co
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
@@ -65,10 +64,41 @@ jobs:
         with:
           path: _site
 
-      - id: deploiement
+      # L'état est transmis au job de déploiement : il n'est retenu qu'une fois le site réellement en ligne
+      - uses: actions/upload-artifact@v4
         if: steps.releve.outputs.publier == 'oui'
+        with:
+          name: etat-seances
+          path: _etat_seances.json
+          retention-days: 1
+
+  # Déploiement dans un job séparé (schéma recommandé par GitHub) : lancé juste après l'envoi de l'artefact,
+  # deploy-pages ne le voyait souvent pas encore (« No artifacts named "github-pages" were found »).
+  deploiement:
+    needs: releve
+    if: needs.releve.outputs.publier == 'oui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    env:
+      SUPABASE_URL: https://tsjehdeifdpdzyzzdhup.supabase.co
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - id: deploiement
         uses: actions/deploy-pages@v4
 
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: etat-seances
+
       - name: Retenir le programme mis en ligne
-        if: steps.releve.outputs.publier == 'oui'
         run: python -c "import json, zimb_db; zimb_db.etat_ecrire('cine', 'seances', json.load(open('_etat_seances.json', encoding='utf-8')))"
