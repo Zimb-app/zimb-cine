@@ -377,7 +377,7 @@ def main():
         d = e["details"]
         return [("Durée", fiches.E(dur(d.get("duree_min")))), ("Âge", fiches.E(d.get("age"))),
                 ("Genres", fiches.E(", ".join(d.get("genres") or []))), ("Séances", fiches.E(d.get("nb_seances")))]
-    ecr, sup_f = fiches.publier(SORTIE, "https://cine.zimb.app", "Ciné NC", elements, sections=sections, infos=infos, couleur="#C2410C", badge_nc=False,
+    ecr, sup_f = fiches.publier(SORTIE, "https://cine.zimb.app", "Ciné NC", elements, sections=sections, infos=infos, categorie="cine", badge_nc=False,
                    mention='Horaires, affiches et bandes-annonces : <a href="https://cinecity.nc" rel="noopener">Cinécity</a> et '
                            '<a href="https://origincine.nc" rel="noopener">Origin cinéma</a>.')
     print(f"Fiches : {ecr} fichiers écrits, {sup_f} supprimés")

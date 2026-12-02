@@ -2,7 +2,7 @@
 
     import fiches
     fiches.preparer(elements, site)          # ajoute à chaque élément "page" et "api" (avant manifeste.publier)
-    fiches.publier(racine, site, nom_site, elements, sections=..., infos=..., couleur=..., mention=...)
+    fiches.publier(racine, site, nom_site, elements, sections=..., infos=..., categorie="tv", mention=...)
 
 Écrit, pour chaque élément :
   api/v1/elements/<slug>.json   l'élément complet (avec "medias")
@@ -11,10 +11,26 @@
                                 sections propres au projet, infos, et en pied la mention des sources (« mention »,
                                 HTML : attribution exigée par TMDB, IGDB…).
 Un fichier n'est réécrit que si son contenu change ; les éléments disparus perdent leur page et leur endpoint.
+
+Apparence : la feuille commune https://api.zimb.app/design/zimb.css (jetons clair et sombre, EB Garamond
+hébergée par zimb, composants « z- », voir DESIGN.md de zimb-api). La couleur de catégorie vient de
+data-cat="<tv|play|cine|news>" sur <html> (var(--cat), une valeur claire et une sombre) : « categorie »,
+déduite de l'adresse du site quand elle manque. « couleur » est gardé pour les appels existants, mais n'est plus lu.
+Les sections des projets peuvent écrire var(--green), var(--red), var(--faint) et les classes « lignes » et « note ».
 """
 import html, json, os, re, shutil
+from urllib.parse import urlparse
 
 E = lambda s: html.escape(str(s if s is not None else ""), quote=True)
+
+DESIGN = "https://api.zimb.app/design"
+CATEGORIES = ("tv", "play", "cine", "news")
+# Bandeau commun : le hub (logo) puis les quatre catégories.
+SITES = (("tv", "https://tv.zimb.app/", "Streaming"), ("play", "https://play.zimb.app/", "Jeux"),
+         ("cine", "https://cine.zimb.app/", "Ciné"), ("news", "https://news.zimb.app/", "Actus"))
+LOGO = ('<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 -1500 5369 1520"><path fill="currentColor" d="M117 0V-201L638 -838V-845H134V-1118H1054V-897L571 -280V-273H1073V0Z M1223.08 0V-1118H1572.08V0ZM1397.08 -1249Q1323.08 -1249 1270.08 -1298.5Q1217.08 -1348 1217.08 -1417Q1217.08 -1487 1270.08 -1536.0Q1323.08 -1585 1397.08 -1585Q1472.08 -1585 1525.08 -1536.5Q1578.08 -1488 1578.08 -1417Q1578.08 -1347 1525.08 -1298.0Q1472.08 -1249 1397.08 -1249Z M1721.1599999999999 0V-1118H2042.1599999999999L2062.16 -828H2038.1599999999999Q2064.16 -937 2115.66 -1004.0Q2167.16 -1071 2235.66 -1102.0Q2304.16 -1133 2380.16 -1133Q2500.16 -1133 2573.66 -1056.0Q2647.16 -979 2687.16 -804H2648.16Q2675.16 -921 2733.16 -994.0Q2791.16 -1067 2869.16 -1100.0Q2947.16 -1133 3031.16 -1133Q3136.16 -1133 3216.66 -1087.5Q3297.16 -1042 3343.16 -957.5Q3389.16 -873 3389.16 -754V0H3041.16V-675Q3041.16 -760 2996.66 -804.0Q2952.16 -848 2883.16 -848Q2834.16 -848 2797.66 -826.0Q2761.16 -804 2742.16 -764.5Q2723.16 -725 2723.16 -671V0H2388.16V-680Q2388.16 -757 2345.16 -802.5Q2302.16 -848 2232.16 -848Q2184.16 -848 2147.66 -826.0Q2111.16 -804 2090.66 -763.5Q2070.16 -723 2070.16 -664V0Z M4209.24 16Q4124.24 16 4061.74 -12.5Q3999.24 -41 3958.24 -86.0Q3917.24 -131 3895.24 -181H3883.24V0H3538.24V-1490H3887.24V-926H3895.24Q3916.24 -977 3956.74 -1024.0Q3997.24 -1071 4059.74 -1101.5Q4122.24 -1132 4211.24 -1132Q4329.24 -1132 4430.74 -1070.5Q4532.24 -1009 4594.74 -881.5Q4657.24 -754 4657.24 -558Q4657.24 -368 4597.24 -240.5Q4537.24 -113 4435.24 -48.5Q4333.24 16 4209.24 16ZM4090.24 -256Q4157.24 -256 4203.74 -293.5Q4250.24 -331 4274.24 -399.5Q4298.24 -468 4298.24 -558Q4298.24 -649 4274.24 -716.5Q4250.24 -784 4204.24 -821.5Q4158.24 -859 4090.24 -859Q4023.24 -859 3976.24 -822.5Q3929.24 -786 3904.24 -718.5Q3879.24 -651 3879.24 -558Q3879.24 -467 3904.24 -399.0Q3929.24 -331 3976.74 -293.5Q4024.24 -256 4090.24 -256Z"/>'
+        '<path fill="#20B2AA" d="M5008.32 21Q4928.32 21 4873.82 -32.5Q4819.32 -86 4819.32 -165Q4819.32 -245 4873.82 -298.5Q4928.32 -352 5008.32 -352Q5088.32 -352 5142.82 -298.5Q5197.32 -245 5197.32 -165Q5197.32 -86 5142.82 -32.5Q5088.32 21 5008.32 21Z"/></svg>')
+LECTURE = '<svg aria-hidden="true" viewBox="0 0 10 12" width="10" height="12"><path fill="currentColor" d="M0 0L10 6L0 12Z"/></svg>'
 
 
 def slug(element_id):
@@ -36,78 +52,135 @@ def preparer(elements, site):
     return elements
 
 
-CSS = """:root{--paper:#FFFCF0;--ink:#100F0F;--grey:#6F6E69;--faint:#E6E4D9;--green:#66800B;--red:#AF3029;
---serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
-@media (prefers-color-scheme:dark){:root{--paper:#100F0F;--ink:#E6E4D9;--grey:#9F9D96;--faint:#343331;--green:#879A39;--red:#D14D41;color-scheme:dark}}
-*{box-sizing:border-box}html{background:var(--paper)}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.45 var(--serif)}
-.wrap{max-width:760px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left,0px))}
-a{color:inherit;text-underline-offset:3px}.k{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:14px 0 6px;border-bottom:1px solid var(--ink);font-size:.7rem;letter-spacing:1px;text-transform:uppercase;color:var(--grey)}
-.k a{text-decoration:none}.tete{display:grid;grid-template-columns:minmax(0,1fr) 140px;gap:18px;padding:18px 0;border-bottom:2px solid var(--ink)}
-.tete.sans{grid-template-columns:1fr}.tete img{width:140px;border:1px solid var(--faint);display:block}
-.sur{font-size:.72rem;letter-spacing:1px;text-transform:uppercase}.sur i{display:inline-block;width:16px;height:2px;vertical-align:middle;margin-right:8px}
-h1{margin:6px 0 4px;font-weight:400;font-size:clamp(1.9rem,1.2rem + 3vw,3rem);line-height:1.02;overflow-wrap:anywhere}
-.st{margin:0;color:var(--grey);font-style:italic}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
-.tags li{font-size:.68rem;letter-spacing:.8px;text-transform:uppercase;border:1px solid currentColor;padding:2px 6px 1px;color:var(--grey)}
-.tags li.ok{color:var(--green)}.tags li.ko{color:var(--red)}
-.cta{display:inline-block;margin:14px 0 0;padding:10px 16px 9px;border:1px solid var(--ink);text-decoration:none;text-transform:uppercase;letter-spacing:1px;font-size:.78rem}
-.cta:hover{background:var(--ink);color:var(--paper)}section{padding:16px 0;border-bottom:1px solid var(--ink)}
-h2{margin:0 0 8px;font-weight:400;font-size:.8rem;letter-spacing:1.2px;text-transform:uppercase}
-.desc{margin:0;white-space:pre-line;hyphens:auto}.video{position:relative;display:block;width:100%;aspect-ratio:16/9;border:0;padding:0;background:#000;cursor:pointer;overflow:hidden;margin:0 0 10px}
-.video img{width:100%;height:100%;object-fit:cover;opacity:.85;display:block}.video span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.72);color:#fff;padding:10px 16px;font:600 .9rem system-ui,sans-serif}
-.video iframe{width:100%;height:100%;border:0;display:block}.note{font-size:.8rem;color:var(--grey);font-style:italic}
-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0}dt{color:var(--grey);font-size:.9rem}dd{margin:0;overflow-wrap:anywhere}
-.lignes{margin:0;padding:0;list-style:none}.lignes li{padding:6px 0;border-top:1px solid var(--faint);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
-footer{padding:14px 0 30px;color:var(--grey);font-size:.85rem}footer p{margin:0 0 6px}.mention img{height:12px;width:auto;vertical-align:middle;margin-right:6px}
-@media (max-width:560px){.tete{grid-template-columns:minmax(0,1fr) 96px}.tete img{width:96px}}"""
+def categorie_du_site(site):
+    """« https://tv.zimb.app » → « tv » ; None si l'adresse ne dit pas la catégorie."""
+    hote = (urlparse(site or "").hostname or "").split(".")[0]
+    return hote if hote in CATEGORIES else None
+
+
+# Mise en page propre aux fiches. Jetons, polices, bandeau, rubriques, boutons et puces : zimb.css.
+CSS = """:root{--green:var(--dispo);--red:var(--absent);--faint:var(--filet)}
+*,*::before,*::after{box-sizing:border-box}
+.z-sites a[aria-current="true"]{color:var(--encre);background:linear-gradient(var(--cat),var(--cat)) left bottom/100% 2px no-repeat}
+.f-retour{margin:4px 0 0}
+.f-tete{display:grid;grid-template-columns:minmax(0,1fr) 104px;grid-template-areas:"titre titre" "texte visuel";gap:12px 16px;padding:8px 0 18px;border-bottom:2px solid var(--encre)}
+.f-tete.sans{grid-template-columns:minmax(0,1fr);grid-template-areas:"titre" "texte"}
+.f-tete h1{grid-area:titre;overflow-wrap:break-word;hyphens:auto}
+.f-texte{grid-area:texte;min-width:0}
+.f-visuel{grid-area:visuel;display:block;width:100%;background:var(--vignette);object-fit:cover}
+.f-visuel.affiche{aspect-ratio:2/3}.f-visuel.icone{aspect-ratio:1;border-radius:22%}.f-visuel.libre{height:auto}
+.f-st{margin:0}
+.f-etiquettes{display:flex;flex-wrap:wrap;gap:4px 0;margin:10px 0 0;padding:0;list-style:none;color:var(--gris)}
+.f-etiquettes li:not(:last-child)::after{content:"·";padding:0 .55em}
+.f-type{color:var(--cat)}
+.f-nc{margin:10px 0 0}
+.f-tete .z-bouton{margin-top:14px}
+.f-bloc{padding-bottom:14px}
+.f-bloc>.z-rubrique-titre{margin:0 0 12px}
+.f-desc{margin:0;max-width:68ch;white-space:pre-line;hyphens:auto}
+.f-bloc a,.z-pied a{display:inline-block;padding-block:13px;margin-block:-13px}
+.f-bloc p{margin:10px 0 0}.f-bloc>p:first-of-type:first-child{margin-top:0}
+.video{position:relative;display:block;width:100%;max-width:720px;aspect-ratio:16/9;margin:0 0 10px;padding:0;border:0;border-radius:0;background:var(--vignette);color:var(--encre);cursor:pointer;overflow:hidden}
+.video img{display:block;width:100%;height:100%;object-fit:cover}
+.video span{position:absolute;left:12px;bottom:12px;display:inline-flex;align-items:center;gap:8px;min-height:var(--cible);padding:0 14px;border:1px solid var(--encre);background:var(--papier);color:var(--encre);font:500 var(--t-label)/1.2 var(--serif);letter-spacing:.08em;text-transform:uppercase;transition:background-color 150ms linear,color 150ms linear}
+.video:hover span,.video:focus-visible span{background:var(--encre);color:var(--papier)}
+.video iframe{display:block;width:100%;height:100%;border:0}
+.note{color:var(--gris);font-size:var(--t-meta);font-style:italic}
+.lignes{margin:0;padding:0;list-style:none}
+.lignes li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;padding:10px 0;border-top:1px solid var(--filet)}
+.lignes img{vertical-align:middle}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;align-items:baseline;margin:0}
+dt{color:var(--gris);font-size:var(--t-meta)}dd{margin:0;overflow-wrap:anywhere}
+code{font-family:var(--mono);font-size:var(--t-chiffres)}
+.z-pied{border-top:0}.z-pied .mention img{height:12px;width:auto;margin-right:6px}
+@media (min-width:641px){
+.f-tete{grid-template-columns:minmax(0,1fr) 200px;grid-template-rows:auto 1fr;grid-template-areas:"titre visuel" "texte visuel";column-gap:28px;padding-top:14px}
+.f-tete.sans{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"titre" "texte"}
+.f-visuel{align-self:start}}"""
 
 JS = """document.addEventListener('click',function(e){var b=e.target.closest('.video[data-yt]');if(!b)return;
 var f=document.createElement('iframe');f.src='https://www.youtube-nocookie.com/embed/'+b.dataset.yt+'?autoplay=1&rel=0';
 f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;f.title=b.getAttribute('aria-label')||'Vidéo';
 b.replaceChildren(f);b.removeAttribute('data-yt');b.style.cursor='default'});"""
 
+# Un seul libellé par état NC (DESIGN.md, « Puce NC »).
+PUCES = {True: ("dispo", "Dispo NC"), False: ("absent", "Absent NC"), None: ("verif", "À vérifier")}
 
-def page(e, site, nom_site, couleur, sections, infos, badge_nc=True, mention=""):
+
+def visuel(e, categorie):
+    """(adresse, forme) : icône carrée d'un jeu, affiche 2:3 d'un film ou d'une série, sinon l'image telle quelle."""
+    legeres = (e.get("details") or {}).get("images") or {}
+    if categorie == "play" and legeres.get("carre"):
+        return legeres["carre"], "icone"
+    if categorie in ("tv", "cine"):
+        return legeres.get("portrait") or e.get("image"), "affiche"
+    return e.get("image"), "libre"
+
+
+def rubrique(titre, contenu):
+    return (f'<section class="z-rubrique f-bloc"><h2 class="z-rubrique-titre"><span class="z-trait" aria-hidden="true"></span>'
+            f"{E(titre)}</h2>{contenu}</section>")
+
+
+def bandeau(categorie):
+    courant = ' aria-current="true"'
+    liens = "".join(f'<a href="{u}"{courant if c == categorie else ""}>{n}</a>' for c, u, n in SITES)
+    return (f'<nav class="z-bandeau" aria-label="Sites zimb"><a class="z-logo" href="https://zimb.app/" aria-label="zimb., accueil">{LOGO}</a>'
+            f'<span class="z-sites">{liens}</span></nav>')
+
+
+def page(e, site, nom_site, couleur, sections, infos, badge_nc=True, mention="", categorie=None):
+    categorie = categorie if categorie in CATEGORIES else categorie_du_site(site)
     titre, sous = e.get("titre") or "", e.get("sous_titre") or ""
     desc = (e.get("description") or "").strip()
     img = e.get("image")
-    tags = []
-    if badge_nc and e.get("dispo_nc") is True:
-        tags.append('<li class="ok">Disponible en NC</li>')
-    elif badge_nc and e.get("dispo_nc") is False:
-        tags.append('<li class="ko">Absent en NC</li>')
-    tags += [f"<li>{E(t)}</li>" for t in (e.get("etiquettes") or [])[:6]]
+    src, forme = visuel(e, categorie)
+    type_ = (e.get("type") or "").replace("serie", "série")
+    etiquettes = ([f'<li class="f-type">{E(type_)}</li>'] if type_ else []) + [f"<li>{E(t)}</li>" for t in (e.get("etiquettes") or [])[:6]]
+    puce = ""
+    if badge_nc(e) if callable(badge_nc) else badge_nc:
+        classe, libelle = PUCES.get(e.get("dispo_nc"), PUCES[None])
+        puce = f'<p class="f-nc"><span class="z-puce {classe}">{libelle}</span></p>'
     videos = ""
     for m in e.get("medias") or []:
         if m.get("type") == "youtube" and m.get("id"):
-            videos += (f'<button class="video" data-yt="{E(m["id"])}" aria-label="Lire la vidéo : {E(m.get("titre") or titre)}">'
+            videos += (f'<button class="video" type="button" data-yt="{E(m["id"])}" aria-label="Lire la vidéo : {E(m.get("titre") or titre)}">'
                        f'<img src="https://i.ytimg.com/vi/{E(m["id"])}/hqdefault.jpg" alt="" loading="lazy" width="480" height="360">'
-                       f'<span>▶ {E(m.get("titre") or "Bande-annonce")}</span></button>')
+                       f'<span>{LECTURE}{E(m.get("titre") or "Bande-annonce")}</span></button>')
     if videos:
-        videos = f'<section><h2>Vidéo</h2>{videos}<p class="note">Le lecteur YouTube (sans cookies) ne se charge qu’au clic.</p></section>'
-    propres = "".join(f"<section><h2>{E(t)}</h2>{h}</section>" for t, h in (sections(e) if sections else []))
+        videos = rubrique("Vidéo", f'{videos}<p class="note">Le lecteur YouTube (sans cookies) ne se charge qu’au clic.</p>')
+    propres = "".join(rubrique(t, h) for t, h in (sections(e) if sections else []))
     lignes = [(k, v) for k, v in (infos(e) if infos else []) if v not in (None, "", [])]
-    bloc_infos = ("<section><h2>Infos</h2><dl>" + "".join(f"<dt>{E(k)}</dt><dd>{v}</dd>" for k, v in lignes) + "</dl></section>") if lignes else ""
+    bloc_infos = rubrique("Infos", "<dl>" + "".join(f"<dt>{E(k)}</dt><dd>{v}</dd>" for k, v in lignes) + "</dl>") if lignes else ""
     og_desc = (desc or sous)[:200]
-    cta = f'<a class="cta" href="{E(e["url"])}" rel="noopener">{E(e.get("action") or "Voir")} →</a>' if e.get("url") else ""
+    cta = f'<a class="z-bouton" href="{E(e["url"])}" rel="noopener">{E(e.get("action") or "Voir")} →</a>' if e.get("url") else ""
+    cat = f' data-cat="{categorie}"' if categorie else ""
     return f"""<!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="fr"{cat}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{E(titre)} · {E(nom_site)}</title>
 <meta name="description" content="{E(og_desc)}">
+<meta name="theme-color" content="#FFFCF0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100F0F" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="{DESIGN}/logo-icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{DESIGN}/zimb.css">
 <link rel="canonical" href="{E(e.get("page"))}">
 <meta property="og:type" content="website"><meta property="og:title" content="{E(titre)}"><meta property="og:description" content="{E(og_desc)}">
 <meta property="og:url" content="{E(e.get("page"))}">{f'<meta property="og:image" content="{E(img)}">' if img else ""}
 <meta name="twitter:card" content="{'summary_large_image' if img else 'summary'}">
 <link rel="alternate" type="application/json" href="{E(e.get("api"))}">
-<style>{CSS}</style></head><body><div class="wrap">
-<div class="k"><a href="{E(site)}/">← {E(nom_site)}</a><a href="https://zimb.app/">zimb.app</a></div>
-<div class="tete{'' if img else ' sans'}"><div>
-<div class="sur" style="color:{E(couleur)}"><i style="background:{E(couleur)}"></i>{E((e.get("type") or "").replace("serie", "série"))}</div>
-<h1>{E(titre)}</h1><p class="st">{E(sous)}</p><ul class="tags">{"".join(tags)}</ul>{cta}</div>
-{f'<img src="{E(img)}" alt="">' if img else ""}</div>
-{f'<section><h2>Résumé</h2><p class="desc">{E(desc)}</p></section>' if desc else ""}
+<style>{CSS}</style></head><body>
+<header class="z-mesure">{bandeau(categorie)}
+<p class="f-retour"><a class="z-action" href="{E(site)}/">← {E(nom_site)}</a></p></header>
+<main class="z-mesure">
+<div class="f-tete{'' if src else ' sans'}">
+<h1 class="z-display">{E(titre)}</h1>
+<div class="f-texte">{f'<p class="f-st z-meta">{E(sous)}</p>' if sous else ""}<ul class="f-etiquettes z-label">{"".join(etiquettes)}</ul>{puce}{cta}</div>
+{f'<img class="f-visuel {forme}" src="{E(src)}" alt="">' if src else ""}</div>
+{rubrique("Résumé", f'<p class="f-desc">{E(desc)}</p>') if desc else ""}
 {videos}{propres}{bloc_infos}
-<footer>{f'<p class="mention">{mention}</p>' if mention else ""}<p>Données : <a href="{E(e.get("api"))}">{E(e.get("api", "").replace("https://", ""))}</a></p></footer>
-</div><script>{JS}</script></body></html>
+</main>
+<footer class="z-mesure z-pied">{f'<p class="mention">{mention}</p>' if mention else ""}<p>Données : <a href="{E(e.get("api"))}">{E(e.get("api", "").replace("https://", ""))}</a></p></footer>
+<script>{JS}</script></body></html>
 """
 
 
@@ -120,8 +193,12 @@ def _ecrire_si_change(chemin, texte):
     return True
 
 
-def publier(racine, site, nom_site, elements, sections=None, infos=None, couleur="#100F0F", badge_nc=True, mention=""):
-    """Écrit endpoints et pages ; retourne (nb écrits, nb supprimés)."""
+def publier(racine, site, nom_site, elements, sections=None, infos=None, couleur=None, badge_nc=True, mention="", categorie=None):
+    """Écrit endpoints et pages ; retourne (nb écrits, nb supprimés).
+
+    categorie : « tv », « play », « cine » ou « news » (couleur de catégorie de zimb.css, claire et sombre) ;
+    déduite de l'adresse du site si elle manque. couleur : ancien paramètre, accepté mais ignoré.
+    badge_nc : booléen, ou fonction (élément -> booléen) pour ne montrer la puce NC qu'aux éléments vérifiés en NC."""
     d_api = os.path.join(racine, "api", "v1", "elements")
     d_pages = os.path.join(racine, "f")
     gardes, ecrits = set(), 0
@@ -130,7 +207,8 @@ def publier(racine, site, nom_site, elements, sections=None, infos=None, couleur
         gardes.add(s)
         ecrits += _ecrire_si_change(os.path.join(d_api, f"{s}.json"),
                                     json.dumps({"version": 1, "element": e}, ensure_ascii=False, separators=(",", ":")))
-        ecrits += _ecrire_si_change(os.path.join(d_pages, s, "index.html"), page(e, site, nom_site, couleur, sections, infos, badge_nc, mention))
+        ecrits += _ecrire_si_change(os.path.join(d_pages, s, "index.html"),
+                                    page(e, site, nom_site, couleur, sections, infos, badge_nc, mention, categorie))
     supprimes = 0
     if os.path.isdir(d_api):
         for n in os.listdir(d_api):

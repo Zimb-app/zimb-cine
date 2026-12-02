@@ -8,8 +8,21 @@ self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())
 ));
 
+// Feuille commune et polices de zimb (autre origine) : copie enregistrée d'abord, mise à jour en arrière-plan,
+// pour que la page hors connexion garde sa mise en forme.
+const DESIGN = "https://api.zimb.app/design/";
+
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
+  if (e.request.method === "GET" && url.href.startsWith(DESIGN)) {
+    e.respondWith(caches.open(CACHE).then(async c => {
+      const copie = await c.match(e.request);
+      const reseau = fetch(e.request).then(rep => { if (rep.ok || rep.type === "opaque") c.put(e.request, rep.clone()); return rep; });
+      if (copie) { e.waitUntil(reseau.catch(() => {})); return copie; }
+      return reseau;
+    }));
+    return;
+  }
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname.includes("/affiches/")) {
     e.respondWith(caches.open(CACHE).then(c => c.match(e.request).then(r => r || fetch(e.request).then(rep => { if (rep.ok) c.put(e.request, rep.clone()); return rep; }))));
